@@ -253,7 +253,9 @@ function desktopPage() {
       el("li", {}, "Working offline, with no browser needed"),
       el("li", {}, "Preview of Office files")),
     url
-      ? el("a", { class: "button primary big", href: url, target: "_blank", rel: "noopener" }, icon("download"), "Download for Windows")
+      ? el("div", { class: "actions" },
+          el("a", { class: "button primary big", href: `${url}/download/iSayangPDF.exe`, rel: "noopener" }, icon("download"), "Download for Windows"),
+          el("a", { href: url, target: "_blank", rel: "noopener" }, "All downloads and release notes"))
       : el("p", { class: "muted" }, "The download link appears here once the site is published on GitHub."),
     el("p", { class: "muted" }, "Windows 10 (version 1809 or later) or Windows 11, 64-bit. Microsoft Office is needed for the Office features. No installation: download and double-click."));
 }

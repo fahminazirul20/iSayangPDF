@@ -15,9 +15,10 @@ For Word, PowerPoint and Excel to PDF, and PDF to Word, use the Windows app belo
 
 ## Download and run the Windows app
 
-1. Open the [latest release](../../releases/latest).
-2. Download **iSayangPDF.exe**.
-3. Double-click it. No installation needed. The first start can take a few seconds.
+**[⬇ Download iSayangPDF.exe](https://github.com/fahminazirul20/iSayangPDF/releases/latest/download/iSayangPDF.exe)** (about 56 MB) · [all downloads and release notes](../../releases/latest)
+
+1. Click the download link above.
+2. Double-click **iSayangPDF.exe**. No installation needed. The first start can take a few seconds.
 
 **If Windows shows "Windows protected your PC":** the app is not code-signed. Click **More info**, then **Run anyway**. Only do this for a copy downloaded from this page.
 
@@ -77,3 +78,7 @@ Libraries are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 ## Developer
 
 FNZ
+
+## Licence
+
+[MIT](LICENSE). Libraries used keep their own licences, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
