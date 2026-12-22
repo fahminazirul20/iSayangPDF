@@ -119,8 +119,7 @@ export function parseRanges(text, total) {
   return groups;
 }
 
+// The project's downloads live on GitHub, whatever address the website is opened from.
 export function releasesUrl() {
-  const owner = /^([^.]+)\.github\.io$/.exec(location.hostname)?.[1];
-  const repo = location.pathname.split("/")[1];
-  return owner && repo ? `https://github.com/${owner}/${repo}/releases/latest` : null;
+  return "https://github.com/fahminazirul20/iSayangPDF/releases/latest";
 }
