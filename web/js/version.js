@@ -12,6 +12,7 @@ export const CHANGELOG = [
     "Click the page to place it anywhere, drag to move, drag the corner to resize",
     "Sign different pages in different places, or the same place on every page",
     "Enlarge button: a large preview that fits the whole page on the screen (Esc to close)",
+    "Zoom level shown in the preview; click it to fit the page; Ctrl + mouse wheel zooms",
   ]],
   ["1.1.0", [
     "New look: a home page with all tools, a top menu, and options in a side panel",

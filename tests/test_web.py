@@ -521,6 +521,42 @@ class WebTests(unittest.TestCase):
         out = self.stamps(self.run_tool())
         self.assertEqual([len(s) for s in out], [1])
 
+    def wait_until(self, check, seconds=10):
+        for _ in range(int(seconds * 10)):
+            if check():
+                return
+            self.page.wait_for_timeout(100)
+        self.fail("timed out waiting for the page")
+
+    def test_zoom_in_large_view(self):
+        self.go("sign")
+        self.add(self.wide_pdf(count=1))
+        self.page.click("text=Enlarge")
+        self.page.wait_for_selector(".preview.expanded")
+        self.page.wait_for_selector(".preview-canvas:visible")
+        self.page.wait_for_timeout(500)
+        width = lambda: self.page.locator(".preview-canvas").bounding_box()["width"]
+        level = self.page.locator(".zoom-level")
+        fit = width()
+        self.assertEqual(level.inner_text(), "100%")
+        self.page.click('.preview button[title="Zoom in"]')
+        self.page.click('.preview button[title="Zoom in"]')
+        self.wait_until(lambda: level.inner_text() == "156%")
+        self.page.wait_for_timeout(400)
+        self.assertGreater(width(), fit * 1.4)
+        # Ctrl + mouse wheel over the page zooms too
+        wrap = self.page.locator(".preview .canvas-wrap").bounding_box()
+        self.page.mouse.move(wrap["x"] + wrap["width"] / 2, wrap["y"] + wrap["height"] / 2)
+        self.page.keyboard.down("Control")
+        self.page.mouse.wheel(0, -200)
+        self.page.keyboard.up("Control")
+        self.wait_until(lambda: int(level.inner_text().rstrip("%")) > 156)
+        # one click brings the whole page back
+        level.click()
+        self.wait_until(lambda: level.inner_text() == "100%")
+        self.page.wait_for_timeout(400)
+        self.assertAlmostEqual(width(), fit, delta=3)
+
     def test_sign_upload_picture(self):
         picture = Image.new("RGB", (400, 160), "white")
         from PIL import ImageDraw

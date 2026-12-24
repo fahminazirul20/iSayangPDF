@@ -288,3 +288,5 @@ body.preview-open { overflow: hidden; }
 .preview.expanded .canvas-wrap { min-height: 0; }
 .expand-button { padding: 6px 12px; font-size: 0.85rem; }
 .preview.expanded .expand-button { background: var(--accent); border-color: var(--accent); color: #fff; }
+.zoom-level { min-width: 64px; font-variant-numeric: tabular-nums; }
+.preview .toolbar button { min-width: 38px; }

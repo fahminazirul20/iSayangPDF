@@ -37,13 +37,21 @@ export class Preview {
     this.next = el("button", { type: "button", title: "Next page", onclick: () => this.turn(1) }, "›");
     this.smaller = el("button", { type: "button", title: "Zoom out", onclick: () => this.scale(1 / 1.25) }, "−");
     this.bigger = el("button", { type: "button", title: "Zoom in", onclick: () => this.scale(1.25) }, "+");
+    this.fit = el("button", { type: "button", class: "zoom-level", title: "Zoom: click to fit the page again", onclick: () => this.setZoom(1) }, "100%");
 
     this.root = el("section", { class: "card preview", "aria-label": "Preview" },
       this.title,
       el("div", { class: "row between" }, this.info, el("div", { class: "row" }, this.expandButton, this.adjustButton)),
       this.stampBar,
       this.wrap,
-      el("div", { class: "toolbar" }, this.previous, this.counter, this.next, this.smaller, this.bigger));
+      el("div", { class: "toolbar" }, this.previous, this.counter, this.next, this.smaller, this.fit, this.bigger));
+
+    // Ctrl + mouse wheel (or a pinch on a trackpad) zooms in and out
+    this.wrap.addEventListener("wheel", (event) => {
+      if (!(event.ctrlKey || event.metaKey) || this.holder.hidden) return;
+      event.preventDefault();
+      this.setZoom(this.zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15), { x: event.clientX, y: event.clientY });
+    }, { passive: false });
 
     new ResizeObserver(() => { clearTimeout(this.timer); this.timer = setTimeout(() => this.render(), 120); }).observe(this.wrap);
     this.clear();
@@ -68,7 +76,7 @@ export class Preview {
     this.holder.hidden = true;
     this.updateStamps();
     this.counter.textContent = "";
-    for (const button of [this.previous, this.next, this.smaller, this.bigger]) button.disabled = true;
+    for (const button of [this.previous, this.next, this.smaller, this.fit, this.bigger]) button.disabled = true;
   }
 
   releaseDocument() {
@@ -124,7 +132,19 @@ export class Preview {
   }
 
   turn(step) { this.page = Math.max(0, Math.min(this.pages - 1, this.page + step)); this.render(); }
-  scale(factor) { this.zoom = Math.max(0.4, Math.min(4, this.zoom * factor)); this.render(); }
+  scale(factor) { this.setZoom(this.zoom * factor); }
+
+  /** Zoom (1 = the page fits the window), keeping the part you are looking at in view. */
+  setZoom(zoom, around) {
+    const next = Math.max(0.4, Math.min(6, zoom));
+    if (Math.abs(next - this.zoom) < 0.001) return;
+    const wrap = this.wrap, box = wrap.getBoundingClientRect();
+    const px = around ? around.x - box.left : wrap.clientWidth / 2, py = around ? around.y - box.top : wrap.clientHeight / 2;
+    // the point of the page under (px, py), as a fraction of the page, stays under it
+    this.anchor = { fx: (wrap.scrollLeft + px) / Math.max(1, wrap.scrollWidth), fy: (wrap.scrollTop + py) / Math.max(1, wrap.scrollHeight), px, py };
+    this.zoom = next;
+    this.render();
+  }
 
   async render() {
     if (!this.entry || (!this.doc && !this.image) || this.wrap.clientWidth < 50) return;
@@ -151,7 +171,7 @@ export class Preview {
         const ctx = this.canvas.getContext("2d");
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(this.image, 0, 0, this.canvas.width, this.canvas.height);
-        this.counter.textContent = `${Math.round(this.zoom * 100)}%`;
+        this.counter.textContent = "Picture";
       }
       this.canvas.style.width = `${this.canvas.width / ratio}px`;
       this.holder.style.width = this.canvas.style.width;
@@ -159,7 +179,14 @@ export class Preview {
       this.holder.hidden = false;
       this.previous.disabled = !this.doc || this.page === 0;
       this.next.disabled = !this.doc || this.page >= this.pages - 1;
-      this.smaller.disabled = this.bigger.disabled = false;
+      this.smaller.disabled = this.bigger.disabled = this.fit.disabled = false;
+      this.fit.textContent = `${Math.round(this.zoom * 100)}%`;
+      if (this.anchor) {                                   // keep the zoomed spot where it was
+        const { fx, fy, px, py } = this.anchor;
+        this.wrap.scrollLeft = fx * this.wrap.scrollWidth - px;
+        this.wrap.scrollTop = fy * this.wrap.scrollHeight - py;
+        this.anchor = null;
+      }
       this.updateStamps();
     } catch (error) {
       if (token === this.token) this.showMessage("This page cannot be shown");
