@@ -18,6 +18,8 @@ export class Preview {
     this.title = el("h2", { class: "preview-title" }, "Preview");
     this.info = el("span", { class: "muted" });
     this.adjustButton = el("button", { type: "button", hidden: true, onclick: () => this.adjust() }, icon("scissors"), "Adjust / Crop");
+    this.expanded = false;
+    this.expandButton = el("button", { type: "button", class: "expand-button", onclick: () => this.expand(!this.expanded) }, "Enlarge");
     this.canvas = el("canvas", { class: "preview-canvas" });
     this.stampLayer = el("div", { class: "stamp-layer", hidden: true });
     this.holder = el("div", { class: "page-holder", hidden: true }, this.canvas, this.stampLayer);
@@ -28,7 +30,8 @@ export class Preview {
     this.stampHint = el("span", { class: "muted grow" });
     this.stampAll = el("button", { type: "button", onclick: () => this.stampEverywhere() }, "Same place on every page");
     this.stampRemove = el("button", { type: "button", onclick: () => this.removeStamp(this.page) }, "Remove from this page");
-    this.stampBar = el("div", { class: "stamp-bar", hidden: true }, this.stampHint, el("div", { class: "row" }, this.stampAll, this.stampRemove));
+    this.stampAdd = el("button", { type: "button", class: "primary", onclick: () => this.stamper?.add?.() }, "Add signature");
+    this.stampBar = el("div", { class: "stamp-bar", hidden: true }, this.stampHint, el("div", { class: "row" }, this.stampAdd, this.stampAll, this.stampRemove));
     this.counter = el("span", { class: "counter muted" });
     this.previous = el("button", { type: "button", title: "Previous page", onclick: () => this.turn(-1) }, "‹");
     this.next = el("button", { type: "button", title: "Next page", onclick: () => this.turn(1) }, "›");
@@ -37,7 +40,7 @@ export class Preview {
 
     this.root = el("section", { class: "card preview", "aria-label": "Preview" },
       this.title,
-      el("div", { class: "row between" }, this.info, this.adjustButton),
+      el("div", { class: "row between" }, this.info, el("div", { class: "row" }, this.expandButton, this.adjustButton)),
       this.stampBar,
       this.wrap,
       el("div", { class: "toolbar" }, this.previous, this.counter, this.next, this.smaller, this.bigger));
@@ -49,6 +52,7 @@ export class Preview {
   setAdjustable(on) { this.canAdjust = on; this.adjustButton.hidden = !on || !this.entry; }
 
   clear(text = "Select a file to see it here") {
+    if (this.expanded) this.expand(false);
     this.token++;
     this.releaseDocument();
     this.entry = null;
@@ -103,17 +107,36 @@ export class Preview {
     }
   }
 
+  /** Large view: the preview fills the window, so a page is easier to read and to place a signature on. */
+  expand(on) {
+    this.expanded = on;
+    this.root.classList.toggle("expanded", on);
+    document.body.classList.toggle("preview-open", on);
+    this.expandButton.textContent = on ? "Close large view" : "Enlarge";
+    this.zoom = 1;
+    if (on) {
+      this.onKey ??= (event) => { if (event.key === "Escape" && this.expanded) { event.stopPropagation(); this.expand(false); } };
+      document.addEventListener("keydown", this.onKey, true);
+    } else if (this.onKey) {
+      document.removeEventListener("keydown", this.onKey, true);
+    }
+    this.render();
+  }
+
   turn(step) { this.page = Math.max(0, Math.min(this.pages - 1, this.page + step)); this.render(); }
   scale(factor) { this.zoom = Math.max(0.4, Math.min(4, this.zoom * factor)); this.render(); }
 
   async render() {
     if (!this.entry || (!this.doc && !this.image) || this.wrap.clientWidth < 50) return;
     const token = this.token, ratio = window.devicePixelRatio || 1;
-    const cssWidth = Math.max(120, this.wrap.clientWidth - 24) * this.zoom;
+    let cssWidth = Math.max(120, this.wrap.clientWidth - 24) * this.zoom;
     try {
       if (this.doc) {
         const page = await this.doc.getPage(this.page + 1);
-        const scale = (cssWidth / page.getViewport({ scale: 1 }).width) * ratio;
+        const natural = page.getViewport({ scale: 1 });
+        // In the large view the whole page fits on the screen (zoom + and - then work from there).
+        if (this.expanded) cssWidth = Math.min(cssWidth, Math.max(120, this.wrap.clientHeight - 24) * (natural.width / natural.height) * this.zoom);
+        const scale = (cssWidth / natural.width) * ratio;
         const canvas = document.createElement("canvas");
         await drawPage(this.doc, this.page, scale, canvas);
         if (token !== this.token) return;
@@ -160,8 +183,10 @@ export class Preview {
     const signature = this.stamper.signature();
     const count = this.stampsOf(entry).size;
     this.stampAll.disabled = this.stampRemove.disabled = true;
+    this.stampAdd.hidden = !!signature;
+    this.stampAll.hidden = this.stampRemove.hidden = !signature;
     if (!signature) {
-      this.stampHint.textContent = "Add your signature first (the Signature button in Options).";
+      this.stampHint.textContent = "Add your signature first, then click the page to place it.";
       return;
     }
     if (this.holder.hidden) return;

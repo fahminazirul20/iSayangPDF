@@ -11,6 +11,7 @@ export const CHANGELOG = [
     "Sign PDF: draw your signature or upload a picture of it",
     "Click the page to place it anywhere, drag to move, drag the corner to resize",
     "Sign different pages in different places, or the same place on every page",
+    "Enlarge button: a large preview that fits the whole page on the screen (Esc to close)",
   ]],
   ["1.1.0", [
     "New look: a home page with all tools, a top menu, and options in a side panel",

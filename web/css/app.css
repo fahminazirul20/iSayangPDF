@@ -281,3 +281,10 @@ textarea { resize: vertical; font-family: Consolas, monospace; font-size: 0.85re
   background: repeating-conic-gradient(#e9eaf2 0 25%, #fff 0 50%) 0 0 / 16px 16px; border-radius: 6px; }
 .sig-problem { color: var(--danger); margin: 0; }
 .sig-another { background: transparent; border-color: transparent; color: var(--accent); align-self: flex-start; }
+
+/* ---------- large preview ---------- */
+.preview.expanded { position: fixed !important; inset: 3vh 3vw !important; z-index: 60; box-shadow: 0 0 0 100vmax rgb(8 10 20 / 0.6), 0 20px 60px rgb(0 0 0 / 0.4); }
+body.preview-open { overflow: hidden; }
+.preview.expanded .canvas-wrap { min-height: 0; }
+.expand-button { padding: 6px 12px; font-size: 0.85rem; }
+.preview.expanded .expand-button { background: var(--accent); border-color: var(--accent); color: #fff; }

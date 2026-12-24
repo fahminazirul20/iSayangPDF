@@ -411,6 +411,7 @@ class WebTests(unittest.TestCase):
         """Click the visible preview page at fractions (fx, fy) of its width and height."""
         layer = self.page.locator(".stamp-layer")
         layer.wait_for(state="visible")
+        self.page.wait_for_timeout(500)             # let the preview finish resizing before measuring
         box = layer.bounding_box()
         layer.click(position={"x": box["width"] * fx, "y": box["height"] * fy})
         self.page.wait_for_selector(".stamp:visible")
@@ -494,6 +495,31 @@ class WebTests(unittest.TestCase):
         self.page.click('.preview button[title="Next page"]')
         out = self.stamps(self.run_tool())
         self.assertEqual([len(s) for s in out], [0, 1])
+
+    def test_sign_in_large_view(self):
+        self.go("sign")
+        self.add(self.wide_pdf(count=1))
+        self.page.click("text=Enlarge")
+        small = self.page.locator(".preview-canvas").bounding_box()
+        self.page.wait_for_selector(".preview.expanded")
+        # no signature yet: it can be added from inside the large view
+        self.page.click(".preview.expanded >> text=Add signature")
+        canvas = self.page.locator("dialog[open] canvas").bounding_box()
+        self.page.mouse.move(canvas["x"] + 40, canvas["y"] + 150)
+        self.page.mouse.down()
+        for step in range(1, 10):
+            self.page.mouse.move(canvas["x"] + 40 + step * 30, canvas["y"] + 150 - (step % 3) * 40)
+        self.page.mouse.up()
+        self.page.click("text=Use signature")
+        self.page.wait_for_selector(".stamp-layer:visible")
+        self.page.wait_for_timeout(300)
+        self.assertGreater(self.page.locator(".preview-canvas").bounding_box()["width"], 500)   # much bigger than before
+        self.click_page(0.5, 0.5)
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_selector(".preview.expanded", state="detached")
+        self.assertFalse(self.page.locator(".panel:visible .actions .primary").is_disabled())   # the place was kept
+        out = self.stamps(self.run_tool())
+        self.assertEqual([len(s) for s in out], [1])
 
     def test_sign_upload_picture(self):
         picture = Image.new("RGB", (400, 160), "white")

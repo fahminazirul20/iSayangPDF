@@ -24,7 +24,7 @@ function field(option, onChange) {
   if (option.type === "signature") {
     let value = null;
     const picture = el("img", { class: "sig-preview", alt: "Your signature", hidden: true });
-    const button = el("button", { type: "button", id, onclick: async () => {
+    const choose = async () => {
       const drawn = await askSignature();
       if (!drawn) return;
       value = drawn;
@@ -32,9 +32,10 @@ function field(option, onChange) {
       picture.hidden = false;
       button.replaceChildren(icon("pen"), "Change signature");
       onChange();
-    } }, icon("pen"), "Add signature");
+    };
+    const button = el("button", { type: "button", id, onclick: choose }, icon("pen"), "Add signature");
     const row = el("div", { class: "option" }, el("label", { for: id }, option.label), button, picture);
-    return { row, read: () => value, option: { ...option, required: true } };
+    return { row, read: () => value, option: { ...option, required: true }, choose };
   }
   let input;
   if (option.type === "select") {
@@ -74,7 +75,7 @@ function buildToolPage(tool) {
     fields.push(field(option, () => { refresh(); if (option.type === "signature" && activeId === tool.id) preview.updateStamps(); }));
   }
   // Tools that put a picture on the page (Sign PDF) let the user click the preview to choose the place.
-  const stamper = tool.place ? { signature: () => values().signature, changed: refresh } : null;
+  const stamper = tool.place ? { signature: () => values().signature, changed: refresh, add: () => fields.find((f) => f.choose)?.choose() } : null;
   const hint = el("span", { class: "muted" });
   const run = el("button", { type: "button", class: "primary big", onclick: () => start(tool, list, values()) }, tool.action);
   const slot = el("div", { class: "preview-slot" });
