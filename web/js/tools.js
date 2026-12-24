@@ -209,16 +209,21 @@ export const TOOLS = [
   },
   {
     id: "sign", group: "edit", icon: "sign", nav: "Sign PDF", title: "Sign PDF",
-    desc: "Draw your signature and place it on a PDF.",
-    subtitle: "Draw your signature once, then choose which page and where it goes. This is a picture of your signature, not a certified digital signature.",
-    accept: PDF_EXT, action: "Sign PDF",
-    options: [
-      { id: "signature", type: "signature", label: "Signature" },
-      { id: "pages", type: "select", label: "Put it on", value: "last", choices: [["last", "The last page"], ["first", "The first page"], ["all", "Every page"]] },
-      { id: "position", type: "select", label: "Position", value: "bottom-right", choices: [...POSITIONS, ["center-center", "Middle"]] },
-      { id: "width", type: "select", label: "Size", value: "25", choices: [["15", "Small"], ["25", "Medium"], ["40", "Large"]] },
-    ],
-    run: perFile(async (file, o) => signPdf(file, o), "signed.zip"),
+    desc: "Draw or upload your signature and place it anywhere on any page.",
+    subtitle: "Add your signature (draw it or upload a picture), then click the page in the preview where it should go. Drag to move it, drag the corner to resize. This is a picture of your signature, not a certified digital signature.",
+    accept: PDF_EXT, action: "Sign PDF", place: true,
+    options: [{ id: "signature", type: "signature", label: "Signature" }],
+    /** What is still missing before the button works, or "" when all is ready. */
+    needs(entries) {
+      const unsigned = entries.find((entry) => !entry.stamps?.size);
+      return unsigned ? `Click the page in the preview to place your signature${entries.length > 1 ? ` (${unsigned.file.name})` : ""}` : "";
+    },
+    async run(entries, o, ctx) {
+      return {
+        results: await ctx.each(entries, (entry) => signPdf(entry.file, { signature: o.signature, stamps: entry.stamps })),
+        zipName: entries.length === 1 ? `${stem(entries[0].file.name)}.zip` : "signed.zip",
+      };
+    },
   },
 ];
 

@@ -30,9 +30,9 @@ function field(option, onChange) {
       value = drawn;
       picture.src = drawn;
       picture.hidden = false;
-      button.replaceChildren(icon("pen"), "Draw again");
+      button.replaceChildren(icon("pen"), "Change signature");
       onChange();
-    } }, icon("pen"), "Draw signature");
+    } }, icon("pen"), "Add signature");
     const row = el("div", { class: "option" }, el("label", { for: id }, option.label), button, picture);
     return { row, read: () => value, option: { ...option, required: true } };
   }
@@ -61,15 +61,20 @@ function buildToolPage(tool) {
     for (const f of fields) f.row.hidden = f.option.showIf ? !f.option.showIf(now) : false;
     const count = list.checked.length;
     const missing = fields.find((f) => f.option.required && !f.read());
-    hint.textContent = missing ? `${missing.option.label} needed: use the button above` : `${count} of ${list.entries.length} files selected`;
-    run.disabled = count === 0 || !!running || !!missing;
+    const need = missing || !count ? "" : tool.needs?.(list.checked) ?? "";
+    hint.textContent = missing ? `${missing.option.label} needed: use the button above` : need || `${count} of ${list.entries.length} files selected`;
+    run.disabled = count === 0 || !!running || !!missing || !!need;
   };
   const list = new FileList({
     accept: tool.accept,
     onSelect: (entry) => activeId === tool.id && preview.show(entry),
     onChange: refresh,
   });
-  for (const option of tool.options) fields.push(field(option, refresh));
+  for (const option of tool.options) {
+    fields.push(field(option, () => { refresh(); if (option.type === "signature" && activeId === tool.id) preview.updateStamps(); }));
+  }
+  // Tools that put a picture on the page (Sign PDF) let the user click the preview to choose the place.
+  const stamper = tool.place ? { signature: () => values().signature, changed: refresh } : null;
   const hint = el("span", { class: "muted" });
   const run = el("button", { type: "button", class: "primary big", onclick: () => start(tool, list, values()) }, tool.action);
   const slot = el("div", { class: "preview-slot" });
@@ -90,7 +95,7 @@ function buildToolPage(tool) {
         el("div", { class: "actions" }, hint, run)),
       statusSlot));
   refresh();
-  return { root, list, refresh, tool, slot, statusSlot };
+  return { root, list, refresh, tool, slot, statusSlot, stamper };
 }
 
 // ---------- running a tool ----------
@@ -383,6 +388,7 @@ function show(id) {
     page.slot.append(preview.root);
     page.statusSlot.append(statusBar);
     preview.setAdjustable(!!page.tool.adjust);
+    preview.setStamper(page.stamper);
     preview.show(page.list.current);
   }
   if (previous !== id) scrollTo(0, 0);

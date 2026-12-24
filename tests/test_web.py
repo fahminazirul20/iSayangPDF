@@ -167,7 +167,7 @@ class WebTests(unittest.TestCase):
         self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=8)
         self.page.mouse.up()
         dialog.get_by_text("Apply", exact=True).click()
-        self.assertIn("adjusted", self.page.inner_text(".panel:visible .file"))
+        self.page.locator(".panel:visible .file", has_text="adjusted").wait_for()
         pdf = self.run_tool()
         image = self.render(pdf)
         self.assertGreater(image.width, image.height)       # turned to landscape, then cropped
@@ -263,10 +263,10 @@ class WebTests(unittest.TestCase):
         self.go("about")
         text = self.page.inner_text(".panel:visible")
         self.assertIn("Developed by FNZ", text)
-        self.assertIn("Web version 1.1.0", text)
+        self.assertIn("Web version 1.1.1", text)
         self.page.click("text=Report a problem")
         report = self.page.input_value("dialog[open] textarea")
-        self.assertIn("iSayangPDF (web) 1.1.0", report)
+        self.assertIn("iSayangPDF (web) 1.1.1", report)
         self.page.keyboard.press("Escape")
         self.go("desktop")
         self.assertIn("Windows 10", self.page.inner_text(".panel:visible"))
@@ -394,11 +394,9 @@ class WebTests(unittest.TestCase):
         self.assertGreater(min(ys), 250)                        # near the bottom
         self.assertLess(max(xs) - min(xs), 30)                  # a short, upright number (not a long vertical text)
 
-    def test_sign(self):
-        self.go("sign")
-        self.add(self.sized_pdf(count=2))
-        self.assertTrue(self.page.locator(".panel:visible .actions .primary").is_disabled())
-        self.page.click("text=Draw signature")
+    # ----- Sign PDF -----
+    def draw_signature(self):
+        self.page.click("text=Add signature")
         canvas = self.page.locator("dialog[open] canvas")
         box = canvas.bounding_box()
         self.page.mouse.move(box["x"] + 40, box["y"] + 150)
@@ -408,11 +406,136 @@ class WebTests(unittest.TestCase):
         self.page.mouse.up()
         self.page.click("text=Use signature")
         self.page.wait_for_selector(".sig-preview:visible")
-        out = PdfReader(str(self.run_tool()))
-        self.assertEqual([len(page.images) for page in out.pages], [0, 1])      # last page only
-        self.option("Put it on", "all")
-        out = PdfReader(str(self.run_tool()))
-        self.assertEqual([len(page.images) for page in out.pages], [1, 1])
+
+    def click_page(self, fx, fy):
+        """Click the visible preview page at fractions (fx, fy) of its width and height."""
+        layer = self.page.locator(".stamp-layer")
+        layer.wait_for(state="visible")
+        box = layer.bounding_box()
+        layer.click(position={"x": box["width"] * fx, "y": box["height"] * fy})
+        self.page.wait_for_selector(".stamp:visible")
+
+    def wide_pdf(self, name="s.pdf", count=2):
+        """Landscape pages (300 or 360 wide, 200 tall) so the whole page fits in the preview."""
+        return make_pdf(self.dir / name, [(300 + 60 * i, 200) for i in range(count)])
+
+    def stamps(self, path):
+        """For each page: [(x, y, width, height)] of the picture drawn on it, in PDF points (empty if none)."""
+        found = []
+        for page in PdfReader(str(path)).pages:
+            seen = []
+            def visit(op, args, cm, tm, _seen=seen):
+                if op == b"cm":
+                    _seen.append([float(v) for v in args])
+            page.extract_text(visitor_operand_before=visit)
+            if not page.images:
+                found.append([])
+                continue
+            # pdf-lib writes: move (1 0 0 1 x y), turn (1 0 0 1 0 0 when upright), then scale (w 0 0 h 0 0)
+            x = sum(m[4] for m in seen if m[0] == 1 and m[3] == 1)
+            y = sum(m[5] for m in seen if m[0] == 1 and m[3] == 1)
+            size = next(m for m in seen if m[0] != 1 or m[3] != 1)
+            found.append([(x, y, size[0], size[3])])
+        return found
+
+    def test_sign_click_to_place(self):
+        self.go("sign")
+        self.add(self.wide_pdf())                   # pages 300x200 and 360x200
+        button = self.page.locator(".panel:visible .actions .primary")
+        self.assertTrue(button.is_disabled())
+        self.draw_signature()
+        self.assertTrue(button.is_disabled())       # signature is not enough: it needs a place
+        self.assertIn("Click the page", self.page.locator(".panel:visible .actions").inner_text())
+        self.click_page(0.5, 0.5)                   # page 1, middle
+        self.assertFalse(button.is_disabled())
+        out = self.stamps(self.run_tool())
+        self.assertEqual([len(s) for s in out], [1, 0])
+        x, y, w, h = out[0][0]
+        self.assertAlmostEqual(x + w / 2, 150, delta=8)         # centred on the click (page is 300 wide)
+        self.assertAlmostEqual(y + h / 2, 100, delta=8)         # and 200 tall
+        self.assertAlmostEqual(w, 75, delta=3)                  # 25% of the page width by default
+
+    def test_sign_move_resize_and_other_pages(self):
+        self.go("sign")
+        self.add(self.wide_pdf())
+        self.draw_signature()
+        self.click_page(0.3, 0.3)
+        stamp = self.page.locator(".stamp")
+        box = stamp.bounding_box()
+        # move: drag from the middle of the picture to the bottom right
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        self.page.mouse.down()
+        self.page.mouse.move(box["x"] + box["width"] / 2 + 80, box["y"] + box["height"] / 2 + 40, steps=6)
+        self.page.mouse.up()
+        moved = stamp.bounding_box()
+        self.assertGreater(moved["x"], box["x"] + 40)
+        self.assertGreater(moved["y"], box["y"] + 20)
+        # resize: drag the corner
+        handle = self.page.locator(".stamp-handle").bounding_box()
+        self.page.mouse.move(handle["x"] + 8, handle["y"] + 8)
+        self.page.mouse.down()
+        self.page.mouse.move(handle["x"] + 8 + 30, handle["y"] + 8, steps=4)
+        self.page.mouse.up()
+        self.assertGreater(stamp.bounding_box()["width"], moved["width"] + 15)
+        # it can never leave the page
+        layer = self.page.locator(".stamp-layer").bounding_box()
+        final = stamp.bounding_box()
+        self.assertLessEqual(final["x"] + final["width"], layer["x"] + layer["width"] + 1)
+        self.assertLessEqual(final["y"] + final["height"], layer["y"] + layer["height"] + 1)
+        # the same spot on every page
+        self.page.click("text=Same place on every page")
+        out = self.stamps(self.run_tool())
+        self.assertEqual([len(s) for s in out], [1, 1])
+        self.assertAlmostEqual(out[0][0][0] / 300, out[1][0][0] / 360, delta=0.03)      # same fraction of the width
+        # a stamp on page 2 only: remove page 1's
+        self.page.click("#status-close")
+        self.page.click(".stamp-remove")
+        self.page.wait_for_selector(".stamp", state="detached")
+        self.page.click('.preview button[title="Next page"]')
+        out = self.stamps(self.run_tool())
+        self.assertEqual([len(s) for s in out], [0, 1])
+
+    def test_sign_upload_picture(self):
+        picture = Image.new("RGB", (400, 160), "white")
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(picture)
+        draw.line([(20, 120), (120, 30), (200, 120), (300, 40), (380, 100)], fill=(10, 20, 120), width=9)
+        picture.save(self.dir / "my-signature.jpg")
+        (self.dir / "notes.txt").write_text("not a picture", encoding="utf-8")
+        self.go("sign")
+        self.add(self.wide_pdf(count=1))
+        self.page.click("text=Add signature")
+        self.page.click("text=Upload picture")
+        chooser = 'dialog[open] input[aria-label="Signature picture"]'
+        self.page.set_input_files(chooser, str(self.dir / "notes.txt"))
+        self.page.wait_for_selector(".sig-problem:visible")
+        self.assertTrue(self.page.locator("text=Use signature").is_disabled())
+        self.page.set_input_files(chooser, str(self.dir / "my-signature.jpg"))
+        self.page.wait_for_selector(".sig-upload-preview:visible")
+        self.page.click("text=Use signature")
+        self.page.wait_for_selector(".sig-preview:visible")
+        self.click_page(0.5, 0.8)
+        target = self.run_tool()
+        page = PdfReader(str(target)).pages[0]
+        xobjects = page["/Resources"]["/XObject"]
+        image = next(iter(xobjects.values())).get_object()
+        self.assertIn("/SMask", image)              # the white paper was made see-through
+        mask = image["/SMask"].get_object()
+        values = set(mask.get_data())
+        self.assertIn(0, values)                    # some pixels fully transparent
+        self.assertTrue(any(v > 200 for v in values))   # and the ink stays
+
+    def test_sign_two_files_each_needs_a_place(self):
+        self.go("sign")
+        self.add(self.wide_pdf("one.pdf", 1), self.wide_pdf("two.pdf", 1))
+        self.draw_signature()
+        self.click_page(0.4, 0.4)
+        button = self.page.locator(".panel:visible .actions .primary")
+        self.assertTrue(button.is_disabled())
+        self.assertIn("two.pdf", self.page.locator(".panel:visible .actions").inner_text())
+        self.page.locator(".file", has_text="two.pdf").click()
+        self.click_page(0.6, 0.6)
+        self.assertFalse(button.is_disabled())
 
     def test_pdf_to_text(self):
         body = b"BT /F1 24 Tf 20 100 Td (Hello FNZ world) Tj ET"

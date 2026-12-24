@@ -18,9 +18,17 @@ export class Preview {
     this.title = el("h2", { class: "preview-title" }, "Preview");
     this.info = el("span", { class: "muted" });
     this.adjustButton = el("button", { type: "button", hidden: true, onclick: () => this.adjust() }, icon("scissors"), "Adjust / Crop");
-    this.canvas = el("canvas", { class: "preview-canvas", hidden: true });
+    this.canvas = el("canvas", { class: "preview-canvas" });
+    this.stampLayer = el("div", { class: "stamp-layer", hidden: true });
+    this.holder = el("div", { class: "page-holder", hidden: true }, this.canvas, this.stampLayer);
     this.message = el("p", { class: "message muted" });
-    this.wrap = el("div", { class: "canvas-wrap" }, this.message, this.canvas);
+    this.wrap = el("div", { class: "canvas-wrap" }, this.message, this.holder);
+    this.stamper = null;        // set while a tool wants the user to place a picture on the page (Sign PDF)
+    this.lastStampWidth = 0.25;
+    this.stampHint = el("span", { class: "muted grow" });
+    this.stampAll = el("button", { type: "button", onclick: () => this.stampEverywhere() }, "Same place on every page");
+    this.stampRemove = el("button", { type: "button", onclick: () => this.removeStamp(this.page) }, "Remove from this page");
+    this.stampBar = el("div", { class: "stamp-bar", hidden: true }, this.stampHint, el("div", { class: "row" }, this.stampAll, this.stampRemove));
     this.counter = el("span", { class: "counter muted" });
     this.previous = el("button", { type: "button", title: "Previous page", onclick: () => this.turn(-1) }, "‹");
     this.next = el("button", { type: "button", title: "Next page", onclick: () => this.turn(1) }, "›");
@@ -30,6 +38,7 @@ export class Preview {
     this.root = el("section", { class: "card preview", "aria-label": "Preview" },
       this.title,
       el("div", { class: "row between" }, this.info, this.adjustButton),
+      this.stampBar,
       this.wrap,
       el("div", { class: "toolbar" }, this.previous, this.counter, this.next, this.smaller, this.bigger));
 
@@ -52,7 +61,8 @@ export class Preview {
   showMessage(text) {
     this.message.textContent = text;
     this.message.hidden = false;
-    this.canvas.hidden = true;
+    this.holder.hidden = true;
+    this.updateStamps();
     this.counter.textContent = "";
     for (const button of [this.previous, this.next, this.smaller, this.bigger]) button.disabled = true;
   }
@@ -121,14 +131,144 @@ export class Preview {
         this.counter.textContent = `${Math.round(this.zoom * 100)}%`;
       }
       this.canvas.style.width = `${this.canvas.width / ratio}px`;
+      this.holder.style.width = this.canvas.style.width;
       this.message.hidden = true;
-      this.canvas.hidden = false;
+      this.holder.hidden = false;
       this.previous.disabled = !this.doc || this.page === 0;
       this.next.disabled = !this.doc || this.page >= this.pages - 1;
       this.smaller.disabled = this.bigger.disabled = false;
+      this.updateStamps();
     } catch (error) {
       if (token === this.token) this.showMessage("This page cannot be shown");
     }
+  }
+
+  // ----- placing a picture (signature) on the page -----
+  /** stamper: { signature() -> PNG data address or null, changed() }, or null to switch it off. */
+  setStamper(stamper) { this.stamper = stamper; this.updateStamps(); }
+
+  stampsOf(entry = this.entry) { return (entry.stamps ??= new Map()); }
+
+  async updateStamps() {
+    const token = ++this.stampToken || (this.stampToken = 1);
+    const entry = this.entry;
+    const active = !!this.stamper && !!entry && entry.kind === "pdf";
+    this.stampBar.hidden = !active;
+    this.stampLayer.replaceChildren();
+    this.stampLayer.hidden = true;
+    if (!active) return;
+    const signature = this.stamper.signature();
+    const count = this.stampsOf(entry).size;
+    this.stampAll.disabled = this.stampRemove.disabled = true;
+    if (!signature) {
+      this.stampHint.textContent = "Add your signature first (the Signature button in Options).";
+      return;
+    }
+    if (this.holder.hidden) return;
+    if (this.signatureSource !== signature) {
+      this.signatureSource = signature;
+      this.signatureRatio = await new Promise((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(image.naturalHeight / image.naturalWidth);
+        image.onerror = () => resolve(0.4);
+        image.src = signature;
+      });
+      if (token !== this.stampToken) return;
+    }
+    const stamp = this.stampsOf(entry).get(this.page);
+    this.stampHint.textContent = stamp
+      ? `Drag the signature to move it, drag its corner to resize.  Signed ${count} of ${this.pages} page${this.pages === 1 ? "" : "s"}.`
+      : `Click the page where the signature should go.${count ? `  Signed ${count} of ${this.pages} pages.` : ""}`;
+    this.stampAll.disabled = this.stampRemove.disabled = !stamp;
+    this.stampLayer.hidden = false;
+    this.stampLayer.onclick = (event) => { if (event.target === this.stampLayer) this.placeStamp(event); };
+    if (stamp) this.stampLayer.append(this.stampBox(stamp, signature));
+  }
+
+  /** Fraction of the page height taken by a stamp of this width. */
+  stampHeight(width) {
+    const box = this.holder.getBoundingClientRect();
+    return (width * box.width * this.signatureRatio) / (box.height || 1);
+  }
+
+  placeStamp(event) {
+    const box = this.holder.getBoundingClientRect();
+    const w = this.lastStampWidth, h = this.stampHeight(w);
+    const x = Math.min(1 - w, Math.max(0, (event.clientX - box.left) / box.width - w / 2));
+    const y = Math.min(1 - h, Math.max(0, (event.clientY - box.top) / box.height - h / 2));
+    this.stampsOf().set(this.page, { x, y, w });
+    this.stampChanged();
+  }
+
+  removeStamp(page) { this.stampsOf().delete(page); this.stampChanged(); }
+
+  stampEverywhere() {
+    const stamp = this.stampsOf().get(this.page);
+    if (!stamp) return;
+    for (let page = 0; page < this.pages; page++) this.stampsOf().set(page, { ...stamp });
+    this.stampChanged();
+  }
+
+  stampChanged() { this.updateStamps(); this.stamper?.changed(); }
+
+  stampBox(stamp, signature) {
+    const image = el("img", { src: signature, alt: "Your signature", draggable: false });
+    const remove = el("button", { type: "button", class: "stamp-remove", title: "Remove from this page", "aria-label": "Remove signature from this page",
+      onclick: (event) => { event.stopPropagation(); this.removeStamp(this.page); } }, "×");
+    const handle = el("span", { class: "stamp-handle", title: "Drag to resize" });
+    const box = el("div", { class: "stamp", tabindex: 0, role: "img", "aria-label": "Signature position. Use arrow keys to move, plus and minus to resize, Delete to remove." },
+      image, remove, handle);
+    const layout = () => {
+      box.style.left = `${stamp.x * 100}%`;
+      box.style.top = `${stamp.y * 100}%`;
+      box.style.width = `${stamp.w * 100}%`;
+    };
+    const fit = () => {                                   // keep the whole picture on the page
+      stamp.w = Math.min(1, Math.max(0.05, stamp.w));
+      const h = this.stampHeight(stamp.w);
+      stamp.x = Math.min(1 - stamp.w, Math.max(0, stamp.x));
+      stamp.y = Math.min(Math.max(0, 1 - h), Math.max(0, stamp.y));
+    };
+    const drag = (event, move) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const area = this.holder.getBoundingClientRect(), from = { x: stamp.x, y: stamp.y, w: stamp.w };
+      const startX = event.clientX, startY = event.clientY;
+      const target = event.currentTarget;
+      target.setPointerCapture(event.pointerId);
+      const onMove = (e) => { move((e.clientX - startX) / area.width, (e.clientY - startY) / area.height, from); fit(); layout(); };
+      const onUp = () => {
+        target.removeEventListener("pointermove", onMove);
+        target.removeEventListener("pointerup", onUp);
+        target.removeEventListener("pointercancel", onUp);
+        this.lastStampWidth = stamp.w;
+        this.stamper?.changed();
+      };
+      target.addEventListener("pointermove", onMove);
+      target.addEventListener("pointerup", onUp);
+      target.addEventListener("pointercancel", onUp);
+    };
+    box.addEventListener("pointerdown", (event) => {
+      if (event.target === remove || event.target === handle) return;
+      drag(event, (dx, dy, from) => { stamp.x = from.x + dx; stamp.y = from.y + dy; });
+    });
+    handle.addEventListener("pointerdown", (event) => drag(event, (dx, _dy, from) => { stamp.w = from.w + dx; }));
+    box.addEventListener("keydown", (event) => {
+      const step = event.shiftKey ? 0.05 : 0.01;
+      const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      if (event.key in moves) { stamp.x += moves[event.key][0]; stamp.y += moves[event.key][1]; }
+      else if (event.key === "+" || event.key === "=") stamp.w += 0.02;
+      else if (event.key === "-") stamp.w -= 0.02;
+      else if (event.key === "Delete" || event.key === "Backspace") { this.removeStamp(this.page); return; }
+      else return;
+      event.preventDefault();
+      fit(); layout();
+      this.lastStampWidth = stamp.w;
+      this.stamper?.changed();
+    });
+    fit();
+    layout();
+    return box;
   }
 
   // ----- crop and rotate -----

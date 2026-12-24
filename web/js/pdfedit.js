@@ -98,17 +98,26 @@ export async function addWatermark(file, { text, size, opacity, color, angle }) 
   return { path: `${stem(file.name)}_watermarked.pdf`, blob: pdfBlob(await doc.save()) };
 }
 
-export async function signPdf(file, { signature, pages, position, width: percent }) {
-  if (!signature) throw new AppError("Draw your signature first");
+/**
+ * Put the signature picture on the pages the user chose. `stamps` maps a page number (from 0) to
+ * {x, y, w}: the top-left corner and the width, as fractions of the visible page, so the place is the
+ * same wherever it was chosen (preview) and whatever size or turn the page has.
+ */
+export async function signPdf(file, { signature, stamps }) {
+  if (!signature) throw new AppError("Add your signature first");
+  const entries = [...(stamps ?? new Map())];
+  if (!entries.length) throw new AppError(`${file.name}: click the page in the preview where the signature should go`);
   const doc = await open(file);
   const image = await doc.embedPng(await (await fetch(signature)).arrayBuffer());
-  const all = doc.getPages();
-  const targets = pages === "all" ? all : [pages === "first" ? all[0] : all[all.length - 1]];
-  for (const page of targets) {
+  const pages = doc.getPages();
+  for (const [number, stamp] of entries) {
+    const page = pages[number];
+    if (!page) continue;
     const { turn, vw, vh, point } = pageGeometry(page);
-    const width = (vw * Number(percent)) / 100, height = (width * image.height) / image.width;
-    const [x, top] = place(position, vw, vh, width, height);
-    const [px, py] = point(x, top + height);               // the picture is anchored at its visible bottom-left corner
+    const width = vw * Math.min(1, Math.max(0.02, stamp.w)), height = (width * image.height) / image.width;
+    const left = Math.min(Math.max(0, stamp.x * vw), Math.max(0, vw - width));
+    const top = Math.min(Math.max(0, stamp.y * vh), Math.max(0, vh - height));
+    const [px, py] = point(left, top + height);               // the picture is anchored at its visible bottom-left corner
     page.drawImage(image, { x: px, y: py, width, height, rotate: degrees(turn) });
   }
   return { path: `${stem(file.name)}_signed.pdf`, blob: pdfBlob(await doc.save()) };

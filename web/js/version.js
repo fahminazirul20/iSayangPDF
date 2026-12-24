@@ -1,12 +1,17 @@
 // Single place for the web app's name, version and developer.
 export const APP_NAME = "iSayangPDF";
-export const VERSION = "1.1.0";
+export const VERSION = "1.1.1";
 export const RELEASE_DATE = "21 December 2026";
 export const DEVELOPER = "FNZ";
 export const SUPPORT_EMAIL = "fahminazirul.developr@gmail.com"; // keep in step with app/version.py
 
 // Newest first. Shown on the About page.
 export const CHANGELOG = [
+  ["1.1.1", [
+    "Sign PDF: draw your signature or upload a picture of it",
+    "Click the page to place it anywhere, drag to move, drag the corner to resize",
+    "Sign different pages in different places, or the same place on every page",
+  ]],
   ["1.1.0", [
     "New look: a home page with all tools, a top menu, and options in a side panel",
     "New tools: Compress, Remove pages, Extract pages, Rotate, Page numbers, Watermark, Sign, Crop PDF, PDF to Text, Convert images",
